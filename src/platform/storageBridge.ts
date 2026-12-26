@@ -272,7 +272,7 @@ export async function scanFolderWithPicker(): Promise<ScannedFile[] | null> {
             collected.push({ file, folder: path });
           }
         } else if (entry.kind === 'directory') {
-          await walk(entry as FileSystemDirectoryHandle, \${path} / \${entry.name});
+          await walk(entry as FileSystemDirectoryHandle, ${path} / ${entry.name});
         }
       }
     }
