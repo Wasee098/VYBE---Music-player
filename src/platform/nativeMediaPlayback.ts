@@ -8,6 +8,8 @@ export interface NativeQueueItem {
   artworkUri?: string;
 }
 
+export interface NativePlaybackState { available: boolean; positionMs: number; durationMs: number; isPlaying: boolean; mediaId: string; index: number; }
+
 interface NativeMediaPlaybackPlugin {
   setQueue(options: { queue: NativeQueueItem[]; index: number; autoplay: boolean }): Promise<void>;
   play(): Promise<void>;
@@ -15,6 +17,7 @@ interface NativeMediaPlaybackPlugin {
   next(): Promise<void>;
   previous(): Promise<void>;
   seekTo(options: { positionMs: number }): Promise<void>;
+  getState(): Promise<NativePlaybackState>;
 }
 
 const NativeMediaPlayback = registerPlugin<NativeMediaPlaybackPlugin>('NativeMediaPlayback');
