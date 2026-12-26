@@ -631,6 +631,7 @@ export default function App() {
         }
       }
 
+      if (nativePlaybackActiveRef.current) void nativeMediaPlayback.pause().catch(() => {});
       nativePlaybackActiveRef.current = false;
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
