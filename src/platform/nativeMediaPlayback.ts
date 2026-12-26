@@ -18,6 +18,7 @@ interface NativeMediaPlaybackPlugin {
   previous(): Promise<void>;
   seekTo(options: { positionMs: number }): Promise<void>;
   getState(): Promise<NativePlaybackState>;
+  getState(): Promise<NativePlaybackState>;
 }
 
 const NativeMediaPlayback = registerPlugin<NativeMediaPlaybackPlugin>('NativeMediaPlayback');
@@ -33,4 +34,5 @@ export const nativeMediaPlayback = {
   previous: () => NativeMediaPlayback.previous(),
   seekTo: (seconds: number) =>
     NativeMediaPlayback.seekTo({ positionMs: Math.max(0, Math.round(seconds * 1000)) }),
+  getState: () => NativeMediaPlayback.getState(),
 };
