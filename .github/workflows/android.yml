@@ -6,6 +6,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -60,6 +63,19 @@ jobs:
           if [ ! -d android ]; then
             npx cap add android
           fi
+
+      - name: Install VYBE Native Android Plugins
+        shell: bash
+        run: |
+          APP_SRC="android/app/src/main/java/com/wasee/vybe"
+          mkdir -p "$APP_SRC"
+          cp native/android/src/main/java/com/wasee/vybe/*.java "$APP_SRC/"
+          cat >> android/app/build.gradle <<'EOF'
+
+          dependencies {
+              implementation 'androidx.documentfile:documentfile:1.0.1'
+          }
+          EOF
 
       - name: Sync Capacitor
         run: npx cap sync android

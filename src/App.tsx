@@ -754,7 +754,7 @@ export default function App() {
       const workingPool: AudioTrack[] = [...tracks];
       const workingVideos: VideoItem[] = [...videos];
 
-      for (const { file, folder } of items) {
+      for (const { file, folder, nativeUri } of items) {
         if (isSupportedAudioFile(file)) {
           const [dur, meta, fingerprint] = await Promise.all([
             readAudioDuration(file),
@@ -794,6 +794,7 @@ export default function App() {
               fingerprint,
               blobStored: true,
               missingFile: false,
+              nativeUri: nativeUri ?? existing.nativeUri,
             };
             const mergedTrack: AudioTrack = {
               ...nextTrackBase,
@@ -829,6 +830,7 @@ export default function App() {
               addedAt: Date.now(),
               blobStored: true,
               missingFile: false,
+              nativeUri,
             };
             const created: AudioTrack = {
               ...createdBase,
