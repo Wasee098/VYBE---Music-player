@@ -1,0 +1,6 @@
+{
+  "name": "VYBE",
+  "description": "Offline local music and video player with AMOLED themes, 5-band equalizer, lyrics, playlists, and zero streaming.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

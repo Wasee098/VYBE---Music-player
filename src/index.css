@@ -1,0 +1,285 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --vybe-bg: #000000;
+  --vybe-surface: #0b0b0c;
+  --vybe-surface-elevated: #141416;
+  --vybe-surface-hover: #1d1d21;
+  --vybe-border: rgba(255, 255, 255, 0.08);
+  --vybe-text: #f5f5f7;
+  --vybe-text-secondary: #a1a1aa;
+  --vybe-text-muted: #71717a;
+  --vybe-accent: #1db954;
+  --vybe-accent-fg: #05160c;
+  --vybe-accent-soft: rgba(29, 185, 84, 0.16);
+  --vybe-glass: rgba(11, 11, 12, 0.88);
+  --vybe-font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --vybe-font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --vybe-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+html[data-mode='amoled'] {
+  --vybe-bg: #000000;
+  --vybe-surface: #0a0a0b;
+  --vybe-surface-elevated: #141417;
+  --vybe-surface-hover: #1e1e22;
+  --vybe-border: rgba(255, 255, 255, 0.08);
+  --vybe-text: #f5f5f7;
+  --vybe-text-secondary: #a1a1aa;
+  --vybe-text-muted: #787882;
+  --vybe-glass: rgba(8, 8, 9, 0.9);
+}
+
+html[data-mode='dark'] {
+  --vybe-bg: #0e1014;
+  --vybe-surface: #161920;
+  --vybe-surface-elevated: #1e222b;
+  --vybe-surface-hover: #262b36;
+  --vybe-border: rgba(255, 255, 255, 0.09);
+  --vybe-text: #f1f5f9;
+  --vybe-text-secondary: #a3aec0;
+  --vybe-text-muted: #768294;
+  --vybe-glass: rgba(20, 23, 30, 0.9);
+}
+
+html[data-mode='light'] {
+  --vybe-bg: #f4f5f7;
+  --vybe-surface: #ffffff;
+  --vybe-surface-elevated: #eceef2;
+  --vybe-surface-hover: #e2e5eb;
+  --vybe-border: rgba(15, 23, 42, 0.1);
+  --vybe-text: #111318;
+  --vybe-text-secondary: #475061;
+  --vybe-text-muted: #667085;
+  --vybe-glass: rgba(255, 255, 255, 0.9);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--vybe-bg);
+    color: var(--vybe-text);
+    font-family: var(--vybe-font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+    overscroll-behavior-y: contain;
+  }
+
+  button,
+  a,
+  select,
+  input[type='range'] {
+    touch-action: manipulation;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--vybe-font-display);
+    text-wrap: balance;
+  }
+}
+
+.font-display {
+  font-family: var(--vybe-font-display);
+}
+
+.font-mono-num {
+  font-family: var(--vybe-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.vybe-surface {
+  background-color: var(--vybe-surface);
+}
+
+.vybe-elevated {
+  background-color: var(--vybe-surface-elevated);
+}
+
+.vybe-border {
+  border-color: var(--vybe-border);
+}
+
+/* Lighter blur on balanced desktop; completely disabled on mobile/low-end/battery/performance */
+.vybe-glass {
+  background-color: var(--vybe-surface);
+}
+
+@media (min-width: 1024px) {
+  html[data-perf='balanced']:not([data-low-end='true']) .vybe-glass {
+    background-color: var(--vybe-glass);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+}
+
+/* Offscreen rendering virtualization for large track/video lists */
+.vybe-row-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 60px;
+}
+
+.vybe-card-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 220px;
+}
+
+/* Battery Saver, Performance & Low-End Device (Redmi 9A) GPU rules */
+html[data-perf='battery-saver'] .vybe-glass,
+html[data-perf='performance'] .vybe-glass,
+html[data-low-end='true'] .vybe-glass {
+  background-color: var(--vybe-surface);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-perf='performance'] *,
+html[data-perf='performance'] *::before,
+html[data-perf='performance'] *::after,
+html[data-low-end='true'] *,
+html[data-low-end='true'] *::before,
+html[data-low-end='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-perf='battery-saver'] *,
+html[data-perf='battery-saver'] *::before,
+html[data-perf='battery-saver'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 80ms !important;
+}
+
+html[data-perf='performance'] .shadow-xl,
+html[data-perf='performance'] .shadow-2xl,
+html[data-perf='performance'] .shadow-lg,
+html[data-low-end='true'] .shadow-xl,
+html[data-low-end='true'] .shadow-2xl,
+html[data-low-end='true'] .shadow-lg,
+html[data-low-end='true'] .shadow-sm {
+  box-shadow: none !important;
+}
+
+html[data-low-end='true'] .backdrop-blur-sm,
+html[data-perf='performance'] .backdrop-blur-sm,
+html[data-perf='battery-saver'] .backdrop-blur-sm {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-low-end='true'] img {
+  will-change: auto;
+}
+
+/* Custom sleek range sliders */
+input[type='range'].vybe-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].vybe-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+}
+
+input[type='range'].vybe-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  background-color: var(--vybe-accent);
+  border: 2px solid var(--vybe-bg);
+  margin-top: -5px;
+  transition: transform 120ms ease-out;
+}
+
+input[type='range'].vybe-slider:hover::-webkit-slider-thumb,
+input[type='range'].vybe-slider:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+html[data-perf='performance'] input[type='range'].vybe-slider:hover::-webkit-slider-thumb,
+html[data-low-end='true'] input[type='range'].vybe-slider:hover::-webkit-slider-thumb {
+  transform: none;
+}
+
+input[type='range'].vybe-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+}
+
+input[type='range'].vybe-slider::-moz-range-thumb {
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  background-color: var(--vybe-accent);
+  border: 2px solid var(--vybe-bg);
+}
+
+input[type='range'].vybe-slider-white::-webkit-slider-thumb {
+  height: 12px;
+  width: 12px;
+  background-color: #ffffff;
+  border: none;
+  margin-top: -4px;
+}
+
+input[type='range'].vybe-slider-white::-moz-range-thumb {
+  height: 12px;
+  width: 12px;
+  background-color: #ffffff;
+  border: none;
+}
+
+/* Vinyl spin animation defined once globally */
+@keyframes vybe-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Reduced motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Safe area helper for mobile bottom nav */
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.25rem);
+}
+
+/* Subtle scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--vybe-border);
+  border-radius: 9999px;
+}
