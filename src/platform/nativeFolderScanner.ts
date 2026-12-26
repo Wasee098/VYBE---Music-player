@@ -52,7 +52,7 @@ export async function scanNativeFolder(): Promise<Array<{ file: File; folder: st
   const result = await NativeFolderScanner.scanFolder();
   if (result.cancelled) return [];
 
-  const scanned: Array<{ file: File; folder: string }> = [];
+  const scanned: Array<{ file: File; folder: string; nativeUri: string }> = [];
 
   for (const item of result.files) {
     const chunks: BlobPart[] = [];
