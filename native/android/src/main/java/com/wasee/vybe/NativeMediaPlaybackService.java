@@ -47,6 +47,7 @@ public class NativeMediaPlaybackService extends MediaSessionService {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        int serviceResult = super.onStartCommand(intent, flags, startId);
         if (intent != null) {
             String action = intent.getAction();
             if (ACTION_SET_QUEUE.equals(action)) {
@@ -66,7 +67,7 @@ public class NativeMediaPlaybackService extends MediaSessionService {
                 if (player != null) player.seekTo(Math.max(0L, intent.getLongExtra(EXTRA_POSITION, 0L)));
             }
         }
-        return START_NOT_STICKY;
+        return serviceResult;
     }
 
     private void setQueue(String rawQueue, int startIndex, boolean autoplay) {
