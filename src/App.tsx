@@ -546,7 +546,8 @@ export default function App() {
   const handleSeek = useCallback(
     (t: number) => {
       playSessionRef.current = markSessionSeek(playSessionRef.current, t);
-      seek(t);
+      if (nativePlaybackActiveRef.current) void nativeMediaPlayback.seekTo(t).catch(() => {});
+      else seek(t);
     },
     [seek]
   );
@@ -775,7 +776,8 @@ export default function App() {
         void handleTogglePlay();
       },
       onPause: () => {
-        pause();
+        if (nativePlaybackActiveRef.current) void nativeMediaPlayback.pause().catch(() => {});
+        else pause();
         setIsPlaying(false);
       },
       onNext: handleNext,
@@ -788,7 +790,8 @@ export default function App() {
   useEffect(() => {
     if (sleepRemainingSec === null) return;
     if (sleepRemainingSec <= 0) {
-      pause();
+      if (nativePlaybackActiveRef.current) void nativeMediaPlayback.pause().catch(() => {});
+      else pause();
       setIsPlaying(false);
       setSleepRemainingSec(null);
       showToast('Sleep timer ended — playback paused.');
