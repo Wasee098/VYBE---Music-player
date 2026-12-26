@@ -67,7 +67,12 @@ jobs:
           APP_SRC="android/app/src/main/java/com/wasee/vybe"
           mkdir -p "$APP_SRC"
           cp native/android/src/main/java/com/wasee/vybe/*.java "$APP_SRC/"
-          printf "\n\\ndependencies {\\n    implementation 'androidx.documentfile:documentfile:1.0.1'\\n}\\n" >> android/app/build.gradle
+          cat >> android/app/build.gradle <<'EOF'
+
+          dependencies {
+              implementation 'androidx.documentfile:documentfile:1.0.1'
+          }
+          EOF
 
       - name: Sync Capacitor
         run: npx cap sync android
