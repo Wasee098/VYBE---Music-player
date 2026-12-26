@@ -31,6 +31,7 @@ public class NativeMediaPlaybackService extends MediaSessionService {
     public static final String EXTRA_AUTOPLAY = "autoplay";
     public static final String EXTRA_POSITION = "position";
 
+    public static volatile ExoPlayer activePlayer;
     private ExoPlayer player;
     private MediaSession mediaSession;
 
@@ -38,6 +39,7 @@ public class NativeMediaPlaybackService extends MediaSessionService {
     public void onCreate() {
         super.onCreate();
         player = new ExoPlayer.Builder(this).build();
+        activePlayer = player;
         player.setAudioAttributes(
             androidx.media3.common.AudioAttributes.DEFAULT,
             true
@@ -96,6 +98,7 @@ public class NativeMediaPlaybackService extends MediaSessionService {
 
                 items.add(new MediaItem.Builder()
                     .setUri(Uri.parse(uri))
+                    .setMediaId(track.optString("id", "track-" + i))
                     .setMediaMetadata(metadata.build())
                     .build());
             }
@@ -132,6 +135,7 @@ public class NativeMediaPlaybackService extends MediaSessionService {
             mediaSession = null;
         }
         if (player != null) {
+            if (activePlayer == player) activePlayer = null;
             player.release();
             player = null;
         }
