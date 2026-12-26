@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export interface NativeQueueItem {
+  id: string;
   uri: string;
   title: string;
   artist: string;
