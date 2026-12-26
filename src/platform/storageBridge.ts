@@ -218,6 +218,8 @@ export async function clearAllStorage(): Promise<void> {
 export interface ScannedFile {
   file: File;
   folder: string;
+  /** Android SAF URI retained for Media3 playback outside the WebView. */
+  nativeUri?: string;
 }
 
 const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus', 'webm']);
