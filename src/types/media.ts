@@ -84,6 +84,8 @@ export interface AudioTrack {
   isSample?: boolean;
   blobStored?: boolean;
   missingFile?: boolean;
+  /** Persisted Android SAF content URI for native background playback. */
+  nativeUri?: string;
 }
 
 export type VideoSortOption = 'recent' | 'title' | 'duration' | 'size' | 'lastPlayed';
