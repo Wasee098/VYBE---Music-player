@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(NativeFolderScannerPlugin.class);
+        registerPlugin(NativeMediaPlaybackPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
