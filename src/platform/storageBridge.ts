@@ -240,6 +240,17 @@ export function isSupportedVideoFile(file: File): boolean {
  * Returns null if unsupported or cancelled so the UI can fall back to webkitdirectory input.
  */
 export async function scanFolderWithPicker(): Promise<ScannedFile[] | null> {
+  // Android uses the Storage Access Framework and remembers the selected folder permission.
+  if (typeof window !== 'undefined') {
+    try {
+      const { scanNativeFolder } = await import('./nativeFolderScanner');
+      const nativeFiles = await scanNativeFolder();
+      if (nativeFiles !== null) return nativeFiles;
+    } catch {
+      // Fall through to the browser folder picker when the native bridge is unavailable.
+    }
+  }
+
   const win = window as Window & {
     showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
   };
@@ -261,7 +272,7 @@ export async function scanFolderWithPicker(): Promise<ScannedFile[] | null> {
             collected.push({ file, folder: path });
           }
         } else if (entry.kind === 'directory') {
-          await walk(entry as FileSystemDirectoryHandle, `${path} / ${entry.name}`);
+          await walk(entry as FileSystemDirectoryHandle, \${path} / \${entry.name});
         }
       }
     }
