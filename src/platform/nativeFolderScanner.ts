@@ -46,7 +46,7 @@ function decodeBase64(value: string): ArrayBuffer {
  * Uses Android's Storage Access Framework and persisted folder permission.
  * Files are transferred to the existing IndexedDB ingestion pipeline in small chunks.
  */
-export async function scanNativeFolder(): Promise<Array<{ file: File; folder: string }> | null> {
+export async function scanNativeFolder(): Promise<Array<{ file: File; folder: string; nativeUri: string }> | null> {
   if (!Capacitor.isNativePlatform()) return null;
 
   const result = await NativeFolderScanner.scanFolder();
@@ -79,7 +79,7 @@ export async function scanNativeFolder(): Promise<Array<{ file: File; folder: st
       type: item.mimeType || 'application/octet-stream',
       lastModified: Date.now(),
     });
-    scanned.push({ file, folder: item.folder || result.folderName || 'Local Folder' });
+    scanned.push({ file, folder: item.folder || result.folderName || 'Local Folder', nativeUri: item.uri });
   }
 
   return scanned;
