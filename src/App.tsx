@@ -686,18 +686,24 @@ export default function App() {
       return;
     }
     if (isPlaying) {
-      pause();
+      if (nativePlaybackActiveRef.current) void nativeMediaPlayback.pause().catch(() => {});
+      else pause();
       setIsPlaying(false);
-    } else {
-      if (!objectUrlRef.current) {
-        await startTrack(currentTrack.id, queueIds, true);
-      } else {
-        const ok = await play();
-        if (!ok) {
-          showToast('Playback could not resume. Check that the audio file is still available.');
-        }
-        setIsPlaying(ok);
+    } else if (nativePlaybackActiveRef.current) {
+      try {
+        await nativeMediaPlayback.play();
+        setIsPlaying(true);
+      } catch {
+        setIsPlaying(false);
       }
+    } else if (!objectUrlRef.current) {
+      await startTrack(currentTrack.id, queueIds, true);
+    } else {
+      const ok = await play();
+      if (!ok) {
+        showToast('Playback could not resume. Check that the audio file is still available.');
+      }
+      setIsPlaying(ok);
     }
   }, [currentTrack, tracks, isPlaying, pause, play, startTrack, queueIds, showToast]);
 
@@ -712,7 +718,8 @@ export default function App() {
     if (nextIdx >= 0 && queueIds[nextIdx]) {
       void startTrack(queueIds[nextIdx], queueIds, true);
     } else {
-      pause();
+      if (nativePlaybackActiveRef.current) void nativeMediaPlayback.pause().catch(() => {});
+      else pause();
       setIsPlaying(false);
     }
   }, [queueIds, currentQueueIndex, repeat, shuffle, startTrack, pause]);
