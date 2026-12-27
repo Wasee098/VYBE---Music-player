@@ -43,7 +43,7 @@ export const DesktopSidebar = memo(function DesktopSidebar({
       aria-label="Primary navigation"
       className="hidden lg:flex flex-col w-60 shrink-0 h-full vybe-surface border-r vybe-border select-none"
     >
-      <div className="px-6 pt-6 pb-5">
+      <div className="px-6 pb-5 pt-safe-sidebar">
         <button
           type="button"
           onClick={() => onNavigate('home')}
@@ -77,7 +77,7 @@ export const DesktopSidebar = memo(function DesktopSidebar({
         })}
       </nav>
 
-      <div className="px-4 py-4 border-t vybe-border space-y-2.5">
+      <div className="px-4 py-4 border-t vybe-border space-y-2.5 pb-safe-sidebar">
         <button
           type="button"
           onClick={onImportAudio}
@@ -117,7 +117,7 @@ export const MobileBottomNav = memo(function MobileBottomNav({ activeSection, on
   return (
     <nav
       aria-label="Mobile navigation"
-      className="lg:hidden fixed bottom-0 left-0 right-0 z-40 vybe-glass border-t vybe-border pb-safe"
+      className="lg:hidden shrink-0 w-full z-40 vybe-glass border-t vybe-border pb-safe px-safe"
     >
       <div className="grid grid-cols-5 h-14 items-center">
         {NAV_ITEMS.map((item) => {

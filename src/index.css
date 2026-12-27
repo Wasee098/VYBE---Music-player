@@ -17,6 +17,10 @@
   --vybe-font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --vybe-font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
   --vybe-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --vybe-safe-top: env(safe-area-inset-top, 0px);
+  --vybe-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --vybe-safe-left: env(safe-area-inset-left, 0px);
+  --vybe-safe-right: env(safe-area-inset-right, 0px);
 }
 
 html[data-mode='amoled'] {
@@ -266,9 +270,50 @@ input[type='range'].vybe-slider-white::-moz-range-thumb {
   }
 }
 
-/* Safe area helper for mobile bottom nav */
+/* Safe area helpers for mobile status bar, cutouts, and system navigation bar */
+.pt-safe {
+  padding-top: var(--vybe-safe-top);
+}
+
 .pb-safe {
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.25rem);
+  padding-bottom: max(var(--vybe-safe-bottom), 0.25rem);
+}
+
+.pb-safe-lg {
+  padding-bottom: calc(var(--vybe-safe-bottom) + 2.5rem);
+}
+
+.px-safe {
+  padding-left: var(--vybe-safe-left);
+  padding-right: var(--vybe-safe-right);
+}
+
+.pt-safe-sidebar {
+  padding-top: calc(var(--vybe-safe-top) + 1.5rem);
+}
+
+.pb-safe-sidebar {
+  padding-bottom: calc(var(--vybe-safe-bottom) + 1rem);
+}
+
+@media (min-width: 1024px) {
+  .lg-pb-safe-inset {
+    padding-bottom: var(--vybe-safe-bottom);
+  }
+}
+
+.vybe-toast-top {
+  top: calc(var(--vybe-safe-top) + 4rem);
+}
+
+.vybe-toast-bottom {
+  bottom: calc(var(--vybe-safe-bottom) + 8.5rem);
+}
+
+@media (min-width: 1024px) {
+  .vybe-toast-bottom {
+    bottom: calc(var(--vybe-safe-bottom) + 6rem);
+  }
 }
 
 /* Subtle scrollbar */

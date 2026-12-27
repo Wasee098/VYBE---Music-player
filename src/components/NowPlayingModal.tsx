@@ -405,11 +405,11 @@ export const NowPlayingModal = memo(function NowPlayingModal({
       {/* Scrollable full-screen stage */}
       <div
         ref={scrollContainerRef}
-        className="relative z-10 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
+        className="relative z-10 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-safe"
       >
-        <div className="w-full max-w-[460px] mx-auto px-5 sm:px-6 pb-10 flex flex-col min-h-full">
+        <div className="w-full max-w-[460px] mx-auto px-5 sm:px-6 pt-safe pb-safe-lg flex flex-col min-h-full">
           {/* Primary player viewport */}
-          <div className="flex flex-col justify-between min-h-[94dvh] pt-1.5 pb-4 gap-3">
+          <div className="flex flex-col justify-between min-h-[calc(96dvh-var(--vybe-safe-top)-var(--vybe-safe-bottom))] pt-1 pb-2 gap-2.5">
             {/* Top Header */}
             <header className="flex items-center justify-between gap-2 pt-1 shrink-0">
               <button
@@ -574,8 +574,8 @@ export const NowPlayingModal = memo(function NowPlayingModal({
               <div
                 className={`w-full ${
                   layoutStyle === 'compact'
-                    ? 'max-w-[min(260px,36dvh)]'
-                    : 'max-w-[min(356px,44dvh)] sm:max-w-[min(384px,46dvh)]'
+                    ? 'max-w-[min(260px,calc(36dvh-(var(--vybe-safe-top)+var(--vybe-safe-bottom))*0.45))]'
+                    : 'max-w-[min(356px,calc(42dvh-(var(--vybe-safe-top)+var(--vybe-safe-bottom))*0.6))] sm:max-w-[min(384px,calc(44dvh-(var(--vybe-safe-top)+var(--vybe-safe-bottom))*0.6))]'
                 }`}
               >
                 <div

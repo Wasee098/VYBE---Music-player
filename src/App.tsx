@@ -1774,30 +1774,32 @@ export default function App() {
       />
 
       {/* Main Content + Persistent MiniPlayer Column */}
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 lg:h-full overflow-hidden">
         {/* Compact Mobile Top Brand Bar */}
-        <div className="lg:hidden flex items-center justify-between px-4 h-12 shrink-0 vybe-glass border-b vybe-border z-20">
-          <button
-            type="button"
-            onClick={() => handleNavigate('home')}
-            className="focus-visible:outline-none"
-            aria-label="VYBE Home"
-          >
-            <VybeLogo compact={false} />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleNavigate('settings')}
-            className="text-xs font-medium text-[var(--vybe-text-secondary)] hover:text-[var(--vybe-text)] px-2.5 py-1.5"
-          >
-            {perfConfig.lowEndActive ? 'Lite' : 'Offline'}
-          </button>
+        <div className="lg:hidden shrink-0 vybe-glass border-b vybe-border z-20 pt-safe px-safe">
+          <div className="flex items-center justify-between px-4 h-12">
+            <button
+              type="button"
+              onClick={() => handleNavigate('home')}
+              className="focus-visible:outline-none"
+              aria-label="VYBE Home"
+            >
+              <VybeLogo compact={false} />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate('settings')}
+              className="text-xs font-medium text-[var(--vybe-text-secondary)] hover:text-[var(--vybe-text)] px-2.5 py-1.5"
+            >
+              {perfConfig.lowEndActive ? 'Lite' : 'Offline'}
+            </button>
+          </div>
         </div>
 
         {/* Scrollable View Stage */}
         <main
           ref={mainRef}
-          className="flex-1 overflow-y-auto px-3.5 sm:px-7 lg:px-10 pt-5 pb-32 lg:pb-10"
+          className="flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-7 lg:px-10 pt-5 pb-6 lg:pb-10"
           style={canvasBackgroundStyle}
         >
           <div className="max-w-6xl mx-auto">
@@ -2064,7 +2066,7 @@ export default function App() {
           role="status"
           aria-live="polite"
           className={`fixed left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl text-xs font-medium shadow-2xl border vybe-border vybe-elevated text-[var(--vybe-text)] whitespace-nowrap max-w-[90vw] truncate ${
-            nowPlayingOpen ? 'top-16' : 'bottom-36 lg:bottom-24'
+            nowPlayingOpen ? 'vybe-toast-top' : 'vybe-toast-bottom'
           }`}
         >
           {toast}

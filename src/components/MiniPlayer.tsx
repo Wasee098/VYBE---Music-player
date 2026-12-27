@@ -45,7 +45,7 @@ export const MiniPlayer = memo(function MiniPlayer({
     <div
       role="region"
       aria-label="Now playing mini player"
-      className="fixed lg:sticky bottom-14 lg:bottom-0 left-0 right-0 z-30 vybe-glass border-t vybe-border"
+      className="shrink-0 w-full z-30 vybe-glass border-t vybe-border px-safe lg-pb-safe-inset"
     >
       {/* Thin interactive progress line across top edge on mobile */}
       <div className="lg:hidden relative h-[2px] w-full bg-[var(--vybe-surface-elevated)]">
