@@ -90,10 +90,15 @@ jobs:
               'android.permission.FOREGROUND_SERVICE',
               'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
               'android.permission.WAKE_LOCK',
+              'android.permission.READ_MEDIA_AUDIO',
+              'android.permission.READ_MEDIA_VIDEO',
+              'android.permission.READ_EXTERNAL_STORAGE',
           }
           existing = {node.get(android + 'name') for node in root.findall('uses-permission')}
           for permission in sorted(permissions - existing):
-              ET.SubElement(root, 'uses-permission', {android + 'name': permission})
+              node = ET.SubElement(root, 'uses-permission', {android + 'name': permission})
+              if permission == 'android.permission.READ_EXTERNAL_STORAGE':
+                  node.set(android + 'maxSdkVersion', '32')
           application = root.find('application')
           if application is None:
               raise SystemExit('AndroidManifest.xml has no application element')

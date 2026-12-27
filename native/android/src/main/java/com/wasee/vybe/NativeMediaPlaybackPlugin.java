@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.os.Build;
 
 import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.annotation.CapacitorPlugin;
@@ -81,5 +82,22 @@ public class NativeMediaPlaybackPlugin extends Plugin {
         intent.putExtra(NativeMediaPlaybackService.EXTRA_POSITION, position);
         getContext().startService(intent);
         call.resolve();
+    }
+
+    @PluginMethod
+    public void getState(PluginCall call) {
+        androidx.media3.exoplayer.ExoPlayer player = NativeMediaPlaybackService.activePlayer;
+        JSObject state = new JSObject();
+        if (player == null) {
+            state.put("available", false);
+        } else {
+            state.put("available", true);
+            state.put("positionMs", Math.max(0L, player.getCurrentPosition()));
+            state.put("durationMs", Math.max(0L, player.getDuration()));
+            state.put("isPlaying", player.isPlaying());
+            state.put("mediaId", player.getCurrentMediaItem() == null ? "" : player.getCurrentMediaItem().mediaId);
+            state.put("index", player.getCurrentMediaItemIndex());
+        }
+        call.resolve(state);
     }
 }
