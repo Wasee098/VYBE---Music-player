@@ -21,6 +21,7 @@ interface NativeChunkResult {
 
 interface NativeFolderScannerPlugin {
   scanFolder(): Promise<NativeScanResult>;
+  scanMediaStore(): Promise<NativeScanResult>;
   chooseFolder(): Promise<NativeScanResult>;
   readFileChunk(options: {
     uri: string;
@@ -43,13 +44,13 @@ function decodeBase64(value: string): ArrayBuffer {
 }
 
 /**
- * Uses Android's Storage Access Framework and persisted folder permission.
+ * Uses Android MediaStore to scan indexed shared internal audio and video.
  * Files are transferred to the existing IndexedDB ingestion pipeline in small chunks.
  */
 export async function scanNativeFolder(): Promise<Array<{ file: File; folder: string; nativeUri: string }> | null> {
   if (!Capacitor.isNativePlatform()) return null;
 
-  const result = await NativeFolderScanner.scanFolder();
+  const result = await NativeFolderScanner.scanMediaStore();
   if (result.cancelled) return [];
 
   const scanned: Array<{ file: File; folder: string; nativeUri: string }> = [];
