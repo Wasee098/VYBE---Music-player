@@ -131,6 +131,7 @@ function readThemeBoot(): ThemeSettings {
 }
 
 export default function App() {
+  const autoMediaScanStartedRef = useRef(false);
   const [hydrated, setHydrated] = useState(false);
   const [activeSection, setActiveSection] = useState<NavSection>('home');
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('tracks');
@@ -1048,6 +1049,25 @@ export default function App() {
     }
     folderInputRef.current?.click();
   }, [ingestFiles]);
+
+  // Automatically index accessible shared Internal Storage media on Android startup.
+  useEffect(() => {
+    if (!hydrated || autoMediaScanStartedRef.current) return;
+    autoMediaScanStartedRef.current = true;
+    let active = true;
+    void (async () => {
+      try {
+        const { scanNativeFolder } = await import('./platform/nativeFolderScanner');
+        const nativeFiles = await scanNativeFolder();
+        if (active && nativeFiles && nativeFiles.length > 0) {
+          await ingestFiles(nativeFiles);
+        }
+      } catch (error) {
+        console.warn('[VYBE] Automatic media scan was not completed:', error);
+      }
+    })();
+    return () => { active = false; };
+  }, [hydrated, ingestFiles]);
 
   // Memoized actions so React.memo views avoid unnecessary re-renders
   const handleToggleFavorite = useCallback((trackId: string) => {
