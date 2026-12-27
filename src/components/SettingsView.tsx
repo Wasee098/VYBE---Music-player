@@ -4,6 +4,7 @@ import {
   Download,
   Gauge,
   ImagePlus,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Smartphone,
@@ -39,6 +40,9 @@ interface SettingsViewProps {
   onExportBackup: () => void;
   onImportBackupText: (raw: string) => boolean;
   onResetLibrary: () => void;
+  onRescanMediaStore?: () => void;
+  isScanningMedia?: boolean;
+  lastMediaScanAt?: number | null;
 }
 
 export const SettingsView = memo(function SettingsView({
@@ -53,6 +57,9 @@ export const SettingsView = memo(function SettingsView({
   onExportBackup,
   onImportBackupText,
   onResetLibrary,
+  onRescanMediaStore,
+  isScanningMedia = false,
+  lastMediaScanAt = null,
 }: SettingsViewProps) {
   const [draft, setDraft] = useState<ThemeSettings>(theme);
   const [statusMessage, setStatusMessage] = useState('');
@@ -554,6 +561,11 @@ export const SettingsView = memo(function SettingsView({
               title: 'Soft start / crossfade mode',
               desc: 'Gentle transition between queued songs',
             },
+            {
+              key: 'autoScanOnStart',
+              title: 'Auto-scan device media on launch',
+              desc: 'When off, Android scans automatically only once on first launch',
+            },
           ] as const).map((item) => (
             <label
               key={item.key}
@@ -571,6 +583,30 @@ export const SettingsView = memo(function SettingsView({
               />
             </label>
           ))}
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl vybe-elevated border vybe-border">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-[var(--vybe-text)]">Device media indexing</p>
+            <p className="text-xs text-[var(--vybe-text-secondary)]">
+              {lastMediaScanAt
+                ? `Last scanned ${new Date(lastMediaScanAt).toLocaleString()}`
+                : 'Refresh lightweight MediaStore metadata without duplicating files.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={isScanningMedia || !onRescanMediaStore}
+            onClick={() => onRescanMediaStore?.()}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold shrink-0 disabled:opacity-60"
+            style={{
+              backgroundColor: 'var(--vybe-accent)',
+              color: 'var(--vybe-accent-fg)',
+            }}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isScanningMedia ? 'animate-spin' : ''}`} />
+            <span>{isScanningMedia ? 'Scanning...' : 'Rescan Device Media'}</span>
+          </button>
         </div>
       </section>
 

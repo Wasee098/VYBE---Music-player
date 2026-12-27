@@ -17,6 +17,7 @@ import androidx.documentfile.provider.DocumentFile;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.annotation.ActivityCallback;
@@ -37,6 +38,7 @@ public class NativeFolderScannerPlugin extends Plugin {
     private static final int MAX_CHUNK_BYTES = 512 * 1024;
     private static final String PREFS = "vybe_native_folder";
     private static final String TREE_URI_KEY = "tree_uri";
+    private static final Uri ALBUM_ART_URI = Uri.parse("content://media/external/audio/albumart");
 
     @PluginMethod
     public void scanFolder(PluginCall call) {
@@ -135,13 +137,24 @@ public class NativeFolderScannerPlugin extends Plugin {
         }
     }
 
-
-    /** Scans Android's indexed shared internal media without asking the user to pick folders. */
+    /**
+     * Scans Android's indexed shared internal media returning lightweight metadata only
+     * (no file contents or Base64 chunks are transferred to JavaScript).
+     */
     @PluginMethod
     public void scanMediaStore(PluginCall call) {
         if (Build.VERSION.SDK_INT >= 33) {
+            if (getPermissionState("audio") == PermissionState.GRANTED
+                && getPermissionState("video") == PermissionState.GRANTED) {
+                runMediaStoreQueryAsync(call, true, true);
+                return;
+            }
             requestPermissionForAliases(new String[] { "audio", "video" }, call, "handleMediaStorePermissions");
         } else {
+            if (getPermissionState("legacy") == PermissionState.GRANTED) {
+                runMediaStoreQueryAsync(call, true, true);
+                return;
+            }
             requestPermissionForAliases(new String[] { "legacy" }, call, "handleMediaStorePermissions");
         }
     }
@@ -149,29 +162,92 @@ public class NativeFolderScannerPlugin extends Plugin {
     @PermissionCallback
     private void handleMediaStorePermissions(PluginCall call) {
         if (call == null) return;
-        try {
-            call.resolve(queryMediaStore());
-        } catch (Exception error) {
-            call.reject("Could not scan device media: " + error.getMessage(), error);
+
+        boolean audioGranted;
+        boolean videoGranted;
+        if (Build.VERSION.SDK_INT >= 33) {
+            audioGranted = getPermissionState("audio") == PermissionState.GRANTED;
+            videoGranted = getPermissionState("video") == PermissionState.GRANTED;
+        } else {
+            boolean legacyGranted = getPermissionState("legacy") == PermissionState.GRANTED;
+            audioGranted = legacyGranted;
+            videoGranted = legacyGranted;
         }
+
+        if (!audioGranted && !videoGranted) {
+            JSObject denied = new JSObject();
+            denied.put("cancelled", false);
+            denied.put("permissionDenied", true);
+            denied.put("audioGranted", false);
+            denied.put("videoGranted", false);
+            denied.put("files", new JSArray());
+            call.resolve(denied);
+            return;
+        }
+
+        runMediaStoreQueryAsync(call, audioGranted, videoGranted);
     }
 
-    private JSObject queryMediaStore() {
+    private void runMediaStoreQueryAsync(PluginCall call, boolean audioGranted, boolean videoGranted) {
+        if (getContext() == null) {
+            call.reject("Android context is unavailable for media scanning.");
+            return;
+        }
+        final android.content.ContentResolver resolver = getContext().getContentResolver();
+        new Thread(() -> {
+            try {
+                call.resolve(queryMediaStore(resolver, audioGranted, videoGranted));
+            } catch (Exception error) {
+                call.reject("Could not scan device media: " + error.getMessage(), error);
+            }
+        }, "vybe-mediastore-scan").start();
+    }
+
+    private JSObject queryMediaStore(android.content.ContentResolver resolver, boolean audioGranted, boolean videoGranted) {
         JSArray files = new JSArray();
-        android.content.ContentResolver resolver = getContext().getContentResolver();
-        queryMediaCollection(resolver, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            new String[] { MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME,
-                MediaStore.Audio.Media.MIME_TYPE, MediaStore.Audio.Media.SIZE,
-                MediaStore.Audio.Media.DATE_MODIFIED, MediaStore.Audio.Media.DURATION,
-                MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM,
-                MediaStore.Audio.Media.RELATIVE_PATH }, files, true);
-        queryMediaCollection(resolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-            new String[] { MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME,
-                MediaStore.Video.Media.MIME_TYPE, MediaStore.Video.Media.SIZE,
-                MediaStore.Video.Media.DATE_MODIFIED, MediaStore.Video.Media.DURATION,
-                MediaStore.Video.Media.RELATIVE_PATH }, files, false);
+
+        if (audioGranted) {
+            String[] audioProjection = new String[] {
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.MIME_TYPE,
+                MediaStore.Audio.Media.SIZE,
+                MediaStore.Audio.Media.DATE_MODIFIED,
+                MediaStore.Audio.Media.DURATION,
+                MediaStore.Audio.Media.ARTIST,
+                MediaStore.Audio.Media.ALBUM,
+                MediaStore.Audio.Media.ALBUM_ID,
+                MediaStore.Audio.Media.RELATIVE_PATH,
+                MediaStore.Audio.Media.BUCKET_DISPLAY_NAME
+            };
+            queryMediaCollection(resolver, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                audioProjection, files, true);
+        }
+
+        if (videoGranted) {
+            String[] videoProjection = new String[] {
+                MediaStore.Video.Media._ID,
+                MediaStore.Video.Media.DISPLAY_NAME,
+                MediaStore.Video.Media.TITLE,
+                MediaStore.Video.Media.MIME_TYPE,
+                MediaStore.Video.Media.SIZE,
+                MediaStore.Video.Media.DATE_MODIFIED,
+                MediaStore.Video.Media.DURATION,
+                MediaStore.Video.Media.WIDTH,
+                MediaStore.Video.Media.HEIGHT,
+                MediaStore.Video.Media.RELATIVE_PATH,
+                MediaStore.Video.Media.BUCKET_DISPLAY_NAME
+            };
+            queryMediaCollection(resolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                videoProjection, files, false);
+        }
+
         JSObject result = new JSObject();
         result.put("cancelled", false);
+        result.put("permissionDenied", false);
+        result.put("audioGranted", audioGranted);
+        result.put("videoGranted", videoGranted);
         result.put("files", files);
         return result;
     }
@@ -181,34 +257,103 @@ public class NativeFolderScannerPlugin extends Plugin {
         try (Cursor cursor = resolver.query(collection, projection, null, null,
             MediaStore.MediaColumns.DISPLAY_NAME + " COLLATE NOCASE ASC")) {
             if (cursor == null) return;
-            int idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID);
-            int nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME);
+
+            int idCol = cursor.getColumnIndex(MediaStore.MediaColumns._ID);
+            int nameCol = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME);
+            int titleCol = cursor.getColumnIndex(MediaStore.MediaColumns.TITLE);
             int mimeCol = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE);
             int sizeCol = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE);
+            int dateCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED);
             int durationCol = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION);
             int pathCol = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH);
+            int bucketCol = cursor.getColumnIndex(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME);
             int artistCol = audio ? cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST) : -1;
             int albumCol = audio ? cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM) : -1;
+            int albumIdCol = audio ? cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID) : -1;
+            int widthCol = audio ? -1 : cursor.getColumnIndex(MediaStore.Video.Media.WIDTH);
+            int heightCol = audio ? -1 : cursor.getColumnIndex(MediaStore.Video.Media.HEIGHT);
+
+            if (idCol < 0 || nameCol < 0) return;
+
             while (cursor.moveToNext()) {
                 long id = cursor.getLong(idCol);
                 String name = cursor.getString(nameCol);
                 if (name == null || name.isEmpty()) continue;
+
+                String mime = mimeCol >= 0 ? cursor.getString(mimeCol) : null;
+                if (!isSupportedMedia(name, mime)) continue;
+
                 Uri itemUri = ContentUris.withAppendedId(collection, id);
+                long size = sizeCol >= 0 ? Math.max(0L, cursor.getLong(sizeCol)) : 0L;
+                long dateModifiedSec = dateCol >= 0 ? Math.max(0L, cursor.getLong(dateCol)) : 0L;
+                long durationMs = durationCol >= 0 ? Math.max(0L, cursor.getLong(durationCol)) : 0L;
+
+                String rawTitle = titleCol >= 0 ? cursor.getString(titleCol) : "";
+                String title = rawTitle == null ? "" : rawTitle.trim();
+
+                String folder = resolveFolderName(
+                    pathCol >= 0 ? cursor.getString(pathCol) : null,
+                    bucketCol >= 0 ? cursor.getString(bucketCol) : null
+                );
+
+                String artist = cleanUnknownTag(artistCol >= 0 ? cursor.getString(artistCol) : "");
+                String album = cleanUnknownTag(albumCol >= 0 ? cursor.getString(albumCol) : "");
+
                 JSObject item = new JSObject();
+                item.put("id", String.valueOf(id));
                 item.put("uri", itemUri.toString());
                 item.put("name", name);
-                item.put("mimeType", mimeCol >= 0 ? cursor.getString(mimeCol) : (audio ? "audio/*" : "video/*"));
-                item.put("size", sizeCol >= 0 ? cursor.getLong(sizeCol) : 0L);
-                item.put("duration", durationCol >= 0 ? cursor.getLong(durationCol) : 0L);
-                item.put("folder", pathCol >= 0 ? cursor.getString(pathCol) : "Internal Storage");
-                item.put("artist", artistCol >= 0 ? cursor.getString(artistCol) : "");
-                item.put("album", albumCol >= 0 ? cursor.getString(albumCol) : "");
+                item.put("title", title);
+                item.put("mimeType", resolveMimeType(name, mime));
+                item.put("size", size);
+                item.put("duration", durationMs);
+                item.put("dateModified", dateModifiedSec * 1000L);
+                item.put("folder", folder);
+                item.put("artist", artist);
+                item.put("album", album);
                 item.put("mediaType", audio ? "audio" : "video");
+
+                if (audio && albumIdCol >= 0) {
+                    long albumId = cursor.getLong(albumIdCol);
+                    if (albumId > 0L) {
+                        item.put("albumId", String.valueOf(albumId));
+                        item.put("artworkUri", ContentUris.withAppendedId(ALBUM_ART_URI, albumId).toString());
+                    }
+                }
+
+                if (!audio) {
+                    int width = widthCol >= 0 ? cursor.getInt(widthCol) : 0;
+                    int height = heightCol >= 0 ? cursor.getInt(heightCol) : 0;
+                    if (width > 0) item.put("width", width);
+                    if (height > 0) item.put("height", height);
+                }
+
                 output.put(item);
             }
-        } catch (SecurityException ignored) {
-            // Permission may have been denied or limited by the operating system.
+        } catch (SecurityException | IllegalArgumentException ignored) {
+            // Permission may have been revoked or OEM column layout may differ.
         }
+    }
+
+    private String resolveFolderName(String relativePath, String bucketName) {
+        if (relativePath != null) {
+            String trimmed = relativePath.trim();
+            while (trimmed.endsWith("/")) {
+                trimmed = trimmed.substring(0, trimmed.length() - 1).trim();
+            }
+            if (!trimmed.isEmpty()) return trimmed;
+        }
+        if (bucketName != null && !bucketName.trim().isEmpty()) {
+            return bucketName.trim();
+        }
+        return "Internal Storage";
+    }
+
+    private String cleanUnknownTag(String value) {
+        if (value == null) return "";
+        String trimmed = value.trim();
+        if (trimmed.equalsIgnoreCase("<unknown>")) return "";
+        return trimmed;
     }
 
     @PluginMethod

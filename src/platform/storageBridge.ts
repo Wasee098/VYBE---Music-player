@@ -245,8 +245,8 @@ export async function scanFolderWithPicker(): Promise<ScannedFile[] | null> {
   // Android uses the Storage Access Framework and remembers the selected folder permission.
   if (typeof window !== 'undefined') {
     try {
-      const { scanNativeFolder } = await import('./nativeFolderScanner');
-      const nativeFiles = await scanNativeFolder();
+      const { scanNativeSafFolder } = await import('./nativeFolderScanner');
+      const nativeFiles = await scanNativeSafFolder();
       if (nativeFiles !== null) return nativeFiles;
     } catch {
       // Fall through to the browser folder picker when the native bridge is unavailable.

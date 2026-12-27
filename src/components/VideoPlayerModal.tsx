@@ -176,6 +176,16 @@ export function VideoPlayerModal({
       if (blob && active) {
         createdUrl = URL.createObjectURL(blob);
         setMediaUrl(createdUrl);
+      } else if (video.nativeUri && active) {
+        try {
+          const { convertNativeMediaUri } = await import('../platform/nativeFolderScanner');
+          const nativeSrc = convertNativeMediaUri(video.nativeUri);
+          if (active) {
+            setMediaUrl(nativeSrc);
+          }
+        } catch {
+          if (active) setMediaUrl(null);
+        }
       } else if (active) {
         setMediaUrl(null);
       }
@@ -192,7 +202,7 @@ export function VideoPlayerModal({
       }
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [video.id]);
+  }, [video.id, video.nativeUri]);
 
   // Sync playback rate, volume, mute into video element
   useEffect(() => {

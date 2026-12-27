@@ -1,117 +1,230 @@
 package com.wasee.vybe;
 
+import android.app.PendingIntent;
 import android.content.Intent;
 import android.net.Uri;
-import android.os.IBinder;
+import android.os.Build;
+import android.os.Bundle;
+import android.util.Base64;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.session.DefaultMediaNotificationProvider;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
+import androidx.media3.session.SessionCommand;
+import androidx.media3.session.SessionResult;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
+import com.google.common.util.concurrent.Futures;
+import com.google.common.util.concurrent.ListenableFuture;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class NativeMediaPlaybackService extends MediaSessionService {
-    public static final String ACTION_SET_QUEUE = "com.wasee.vybe.SET_QUEUE";
-    public static final String ACTION_PLAY = "com.wasee.vybe.PLAY";
-    public static final String ACTION_PAUSE = "com.wasee.vybe.PAUSE";
-    public static final String ACTION_NEXT = "com.wasee.vybe.NEXT";
-    public static final String ACTION_PREVIOUS = "com.wasee.vybe.PREVIOUS";
-    public static final String ACTION_SEEK = "com.wasee.vybe.SEEK";
-    public static final String EXTRA_QUEUE = "queue";
-    public static final String EXTRA_INDEX = "index";
-    public static final String EXTRA_AUTOPLAY = "autoplay";
-    public static final String EXTRA_POSITION = "position";
+    public static final String COMMAND_APPLY_PENDING_QUEUE = "com.wasee.vybe.APPLY_PENDING_QUEUE";
+    public static final String COMMAND_STOP_RESET = "com.wasee.vybe.STOP_RESET";
+    public static final String NOTIFICATION_CHANNEL_ID = "vybe_media_playback";
+    public static final int NOTIFICATION_ID = 1001;
 
+    /**
+     * Thread-safe in-process handoff so large queues never exceed Android's Binder
+     * Intent extra size limit (TransactionTooLargeException).
+     */
+    public static final class PendingQueue {
+        public final List<MediaItem> items;
+        public final int startIndex;
+        public final long startPositionMs;
+        public final boolean autoplay;
+        public final int repeatMode;
+        public final boolean shuffleEnabled;
+
+        public PendingQueue(
+            List<MediaItem> items,
+            int startIndex,
+            long startPositionMs,
+            boolean autoplay,
+            int repeatMode,
+            boolean shuffleEnabled
+        ) {
+            this.items = items;
+            this.startIndex = startIndex;
+            this.startPositionMs = Math.max(0L, startPositionMs);
+            this.autoplay = autoplay;
+            this.repeatMode = repeatMode;
+            this.shuffleEnabled = shuffleEnabled;
+        }
+    }
+
+    private static final AtomicReference<PendingQueue> pendingQueueRef = new AtomicReference<>(null);
     public static volatile ExoPlayer activePlayer;
+
     private ExoPlayer player;
     private MediaSession mediaSession;
+
+    public static void stagePendingQueue(@NonNull PendingQueue queue) {
+        pendingQueueRef.set(queue);
+    }
+
+    @Nullable
+    public static PendingQueue peekPendingQueue() {
+        return pendingQueueRef.get();
+    }
+
+    public static MediaItem buildMediaItem(
+        @NonNull String id,
+        @NonNull String uri,
+        @NonNull String title,
+        @NonNull String artist,
+        @NonNull String album,
+        @Nullable String artworkUri,
+        @Nullable String artworkDataBase64
+    ) {
+        MediaMetadata.Builder metadata = new MediaMetadata.Builder()
+            .setTitle(title.isEmpty() ? "Unknown track" : title)
+            .setArtist(artist.isEmpty() ? "Unknown artist" : artist)
+            .setAlbumTitle(album.isEmpty() ? "Unknown album" : album);
+
+        boolean attachedArtwork = false;
+        if (artworkUri != null && !artworkUri.isEmpty()) {
+            try {
+                metadata.setArtworkUri(Uri.parse(artworkUri));
+                attachedArtwork = true;
+            } catch (Exception ignored) {
+                // Artwork is optional; audio playback must still work.
+            }
+        }
+
+        if (!attachedArtwork && artworkDataBase64 != null && !artworkDataBase64.isEmpty()) {
+            try {
+                byte[] bytes = Base64.decode(artworkDataBase64, Base64.DEFAULT);
+                if (bytes != null && bytes.length > 0 && bytes.length <= 262_144) {
+                    metadata.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+                }
+            } catch (Exception ignored) {
+                // Ignore invalid embedded image data.
+            }
+        }
+
+        return new MediaItem.Builder()
+            .setUri(Uri.parse(uri))
+            .setMediaId(id)
+            .setMediaMetadata(metadata.build())
+            .build();
+    }
 
     @Override
     public void onCreate() {
         super.onCreate();
-        player = new ExoPlayer.Builder(this).build();
+
+        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build();
+
+        player = new ExoPlayer.Builder(this)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build();
         activePlayer = player;
-        player.setAudioAttributes(
-            androidx.media3.common.AudioAttributes.DEFAULT,
-            true
-        );
-        mediaSession = new MediaSession.Builder(this, player).build();
-    }
 
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        int serviceResult = super.onStartCommand(intent, flags, startId);
-        if (intent != null) {
-            String action = intent.getAction();
-            if (ACTION_SET_QUEUE.equals(action)) {
-                setQueue(intent.getStringExtra(EXTRA_QUEUE),
-                    intent.getIntExtra(EXTRA_INDEX, 0),
-                    intent.getBooleanExtra(EXTRA_AUTOPLAY, true));
-            } else if (ACTION_PLAY.equals(action)) {
-                if (player != null) player.play();
-            } else if (ACTION_PAUSE.equals(action)) {
-                if (player != null) player.pause();
-            } else if (ACTION_NEXT.equals(action)) {
-                if (player != null && player.hasNextMediaItem()) player.seekToNextMediaItem();
-            } else if (ACTION_PREVIOUS.equals(action)) {
-                if (player != null && player.hasPreviousMediaItem()) player.seekToPreviousMediaItem();
-                else if (player != null) player.seekTo(0);
-            } else if (ACTION_SEEK.equals(action)) {
-                if (player != null) player.seekTo(Math.max(0L, intent.getLongExtra(EXTRA_POSITION, 0L)));
+        DefaultMediaNotificationProvider notificationProvider =
+            new DefaultMediaNotificationProvider.Builder(this)
+                .setChannelId(NOTIFICATION_CHANNEL_ID)
+                .setNotificationId(NOTIFICATION_ID)
+                .build();
+        notificationProvider.setSmallIcon(android.R.drawable.ic_media_play);
+        setMediaNotificationProvider(notificationProvider);
+
+        MediaSession.Callback callback = new MediaSession.Callback() {
+            @NonNull
+            @Override
+            public MediaSession.ConnectionResult onConnect(
+                @NonNull MediaSession session,
+                @NonNull MediaSession.ControllerInfo controller
+            ) {
+                MediaSession.ConnectionResult defaults =
+                    MediaSession.Callback.super.onConnect(session, controller);
+                return new MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailablePlayerCommands(defaults.availablePlayerCommands)
+                    .setAvailableSessionCommands(
+                        defaults.availableSessionCommands.buildUpon()
+                            .add(new SessionCommand(COMMAND_APPLY_PENDING_QUEUE, Bundle.EMPTY))
+                            .add(new SessionCommand(COMMAND_STOP_RESET, Bundle.EMPTY))
+                            .build()
+                    )
+                    .build();
             }
-        }
-        return serviceResult;
-    }
 
-    private void setQueue(String rawQueue, int startIndex, boolean autoplay) {
-        if (player == null || rawQueue == null) return;
-        try {
-            JSONArray source = new JSONArray(rawQueue);
-            List<MediaItem> items = new ArrayList<>();
-            for (int i = 0; i < source.length(); i++) {
-                JSONObject track = source.getJSONObject(i);
-                String uri = track.optString("uri", "");
-                if (uri.isEmpty()) continue;
-
-                MediaMetadata.Builder metadata = new MediaMetadata.Builder()
-                    .setTitle(track.optString("title", "Unknown track"))
-                    .setArtist(track.optString("artist", "Unknown artist"))
-                    .setAlbumTitle(track.optString("album", "Unknown album"));
-
-                String artwork = track.optString("artworkUri", "");
-                if (!artwork.isEmpty()) {
-                    try {
-                        metadata.setArtworkUri(Uri.parse(artwork));
-                    } catch (Exception ignored) {
-                        // Artwork is optional; audio playback must still work.
-                    }
+            @NonNull
+            @Override
+            public ListenableFuture<SessionResult> onCustomCommand(
+                @NonNull MediaSession session,
+                @NonNull MediaSession.ControllerInfo controller,
+                @NonNull SessionCommand customCommand,
+                @NonNull Bundle args
+            ) {
+                if (COMMAND_APPLY_PENDING_QUEUE.equals(customCommand.customAction)) {
+                    applyPendingQueue();
+                    return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
                 }
-
-                items.add(new MediaItem.Builder()
-                    .setUri(Uri.parse(uri))
-                    .setMediaId(track.optString("id", "track-" + i))
-                    .setMediaMetadata(metadata.build())
-                    .build());
+                if (COMMAND_STOP_RESET.equals(customCommand.customAction)) {
+                    stopAndClearQueue();
+                    return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
+                }
+                return MediaSession.Callback.super.onCustomCommand(session, controller, customCommand, args);
             }
+        };
 
-            if (items.isEmpty()) return;
-            int safeIndex = Math.max(0, Math.min(startIndex, items.size() - 1));
-            player.setMediaItems(items, safeIndex, 0L);
-            player.prepare();
-            if (autoplay) player.play();
-            else player.pause();
-        } catch (Exception ignored) {
-            // Invalid queue data must not crash the playback service.
+        mediaSession = new MediaSession.Builder(this, player)
+            .setCallback(callback)
+            .setSessionActivity(createSessionActivityPendingIntent())
+            .build();
+
+        // If a queue was staged just before service creation finished, apply it immediately.
+        applyPendingQueue();
+    }
+
+    private PendingIntent createSessionActivityPendingIntent() {
+        Intent launchIntent = new Intent(this, MainActivity.class);
+        launchIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
         }
+        return PendingIntent.getActivity(this, 0, launchIntent, flags);
+    }
+
+    private void applyPendingQueue() {
+        PendingQueue pending = pendingQueueRef.getAndSet(null);
+        if (player == null || pending == null || pending.items == null || pending.items.isEmpty()) {
+            return;
+        }
+        int safeIndex = Math.max(0, Math.min(pending.startIndex, pending.items.size() - 1));
+        player.setRepeatMode(pending.repeatMode);
+        player.setShuffleModeEnabled(pending.shuffleEnabled);
+        player.setMediaItems(pending.items, safeIndex, pending.startPositionMs);
+        player.prepare();
+        if (pending.autoplay) {
+            player.play();
+        } else {
+            player.pause();
+        }
+    }
+
+    private void stopAndClearQueue() {
+        pendingQueueRef.set(null);
+        if (player == null) return;
+        player.pause();
+        player.stop();
+        player.clearMediaItems();
     }
 
     @Nullable
@@ -122,7 +235,7 @@ public class NativeMediaPlaybackService extends MediaSessionService {
 
     @Override
     public void onTaskRemoved(@Nullable Intent rootIntent) {
-        if (player != null && !player.getPlayWhenReady()) {
+        if (player == null || !player.getPlayWhenReady() || player.getMediaItemCount() == 0) {
             stopSelf();
         }
         super.onTaskRemoved(rootIntent);
@@ -130,6 +243,7 @@ public class NativeMediaPlaybackService extends MediaSessionService {
 
     @Override
     public void onDestroy() {
+        pendingQueueRef.set(null);
         if (mediaSession != null) {
             mediaSession.release();
             mediaSession = null;

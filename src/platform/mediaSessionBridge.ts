@@ -49,6 +49,25 @@ export function bindMediaSessionHandlers(handlers: MediaSessionHandlers): void {
   });
 }
 
+export function clearMediaSession(): void {
+  if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+  const ms = navigator.mediaSession;
+  try {
+    ms.metadata = null;
+    ms.playbackState = 'none';
+  } catch {
+    // ignore unsupported platforms
+  }
+  const actions: MediaSessionAction[] = ['play', 'pause', 'nexttrack', 'previoustrack', 'seekto'];
+  for (const action of actions) {
+    try {
+      ms.setActionHandler(action, null);
+    } catch {
+      // ignore unsupported action
+    }
+  }
+}
+
 export function updateMediaSessionPlaybackState(isPlaying: boolean): void {
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
   try {

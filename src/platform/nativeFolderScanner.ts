@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { MediaStoreEntry } from '../utils/mediaIndexDiff';
 
 interface NativeScannedFile {
   uri: string;
@@ -8,10 +9,18 @@ interface NativeScannedFile {
   folder: string;
 }
 
-interface NativeScanResult {
+interface NativeSafScanResult {
   cancelled: boolean;
   folderName?: string;
   files: NativeScannedFile[];
+}
+
+interface NativeMediaStoreResult {
+  cancelled: boolean;
+  permissionDenied?: boolean;
+  audioGranted?: boolean;
+  videoGranted?: boolean;
+  files: MediaStoreEntry[];
 }
 
 interface NativeChunkResult {
@@ -20,9 +29,9 @@ interface NativeChunkResult {
 }
 
 interface NativeFolderScannerPlugin {
-  scanFolder(): Promise<NativeScanResult>;
-  scanMediaStore(): Promise<NativeScanResult>;
-  chooseFolder(): Promise<NativeScanResult>;
+  scanFolder(): Promise<NativeSafScanResult>;
+  scanMediaStore(): Promise<NativeMediaStoreResult>;
+  chooseFolder(): Promise<NativeSafScanResult>;
   readFileChunk(options: {
     uri: string;
     offset: number;
@@ -34,6 +43,14 @@ const NativeFolderScanner = registerPlugin<NativeFolderScannerPlugin>('NativeFol
 
 const CHUNK_SIZE = 256 * 1024;
 
+export interface MediaStoreScanResult {
+  cancelled: boolean;
+  permissionDenied: boolean;
+  audioGranted: boolean;
+  videoGranted: boolean;
+  files: MediaStoreEntry[];
+}
+
 function decodeBase64(value: string): ArrayBuffer {
   const binary = atob(value);
   const bytes = new Uint8Array(binary.length);
@@ -43,14 +60,67 @@ function decodeBase64(value: string): ArrayBuffer {
   return bytes.buffer;
 }
 
+export function isNativeAndroidPlatform(): boolean {
+  try {
+    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Uses Android MediaStore to scan indexed shared internal audio and video.
- * Files are transferred to the existing IndexedDB ingestion pipeline in small chunks.
+ * Converts a native Android content:// URI into a WebView-safe URL where supported.
+ * Returns null on web or if conversion fails.
  */
-export async function scanNativeFolder(): Promise<Array<{ file: File; folder: string; nativeUri: string }> | null> {
-  if (!Capacitor.isNativePlatform()) return null;
+export function convertNativeMediaUri(uri: string): string | null {
+  if (!uri || !isNativeAndroidPlatform()) return null;
+  try {
+    return Capacitor.convertFileSrc(uri);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Lightweight Android MediaStore metadata scan.
+ * Transfers metadata entries only — never copies file bytes or Base64 chunks into JS.
+ * Returns null when running outside native Android.
+ */
+export async function scanMediaStoreIndex(): Promise<MediaStoreScanResult | null> {
+  if (!isNativeAndroidPlatform()) return null;
 
   const result = await NativeFolderScanner.scanMediaStore();
+  if (result.cancelled) {
+    return {
+      cancelled: true,
+      permissionDenied: false,
+      audioGranted: false,
+      videoGranted: false,
+      files: [],
+    };
+  }
+
+  const permissionDenied = Boolean(result.permissionDenied);
+  return {
+    cancelled: false,
+    permissionDenied,
+    audioGranted: result.audioGranted ?? !permissionDenied,
+    videoGranted: result.videoGranted ?? !permissionDenied,
+    files: Array.isArray(result.files) ? result.files : [],
+  };
+}
+
+/**
+ * Preserved manual SAF folder picker import.
+ * Uses NativeFolderScanner.scanFolder() so the user can explicitly pick and import a folder.
+ * Returns null on web so browser directory picker / input fallback runs.
+ */
+export async function scanNativeSafFolder(): Promise<
+  Array<{ file: File; folder: string; nativeUri: string }> | null
+> {
+  if (!isNativeAndroidPlatform()) return null;
+
+  const result = await NativeFolderScanner.scanFolder();
   if (result.cancelled) return [];
 
   const scanned: Array<{ file: File; folder: string; nativeUri: string }> = [];
@@ -80,9 +150,17 @@ export async function scanNativeFolder(): Promise<Array<{ file: File; folder: st
       type: item.mimeType || 'application/octet-stream',
       lastModified: Date.now(),
     });
-    scanned.push({ file, folder: item.folder || result.folderName || 'Local Folder', nativeUri: item.uri });
+    scanned.push({
+      file,
+      folder: item.folder || result.folderName || 'Local Folder',
+      nativeUri: item.uri,
+    });
   }
 
   return scanned;
 }
 
+/**
+ * Backwards-compatible alias pointing to the manual SAF folder picker.
+ */
+export const scanNativeFolder = scanNativeSafFolder;

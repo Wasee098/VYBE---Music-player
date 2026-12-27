@@ -50,6 +50,15 @@ import {
   yieldToMain,
 } from './utils/performance';
 import {
+  diffMediaStoreAudio,
+  diffMediaStoreVideos,
+} from './utils/mediaIndexDiff';
+import {
+  buildWindowedNativeQueue,
+  resolveNativeArtworkPayload,
+  shouldUseWebMediaSession,
+} from './utils/nativeQueue';
+import {
   clearAllStorage,
   computeAudioFingerprint,
   deleteMediaBlob,
@@ -68,6 +77,7 @@ import {
 } from './platform/storageBridge';
 import {
   bindMediaSessionHandlers,
+  clearMediaSession,
   updateMediaSessionMetadata,
   updateMediaSessionPlaybackState,
 } from './platform/mediaSessionBridge';
@@ -105,6 +115,7 @@ const IDB_VOLUME = 'volume_v2';
 const IDB_VIDEO_PLAYLISTS = 'video_playlists_v1';
 const IDB_VIDEO_HISTORY = 'video_history_v1';
 const IDB_VIDEO_SETTINGS = 'video_settings_v1';
+const IDB_LAST_SCAN = 'last_mediastore_scan_v1';
 
 // Mirrored lightweight keys in localStorage solely for zero-flash initial paint in index.html
 const LS_THEME = 'vybe_theme_settings_v1';
@@ -132,7 +143,10 @@ function readThemeBoot(): ThemeSettings {
 
 export default function App() {
   const autoMediaScanStartedRef = useRef(false);
+  const mediaScanInFlightRef = useRef(false);
   const [hydrated, setHydrated] = useState(false);
+  const [isScanningMedia, setIsScanningMedia] = useState(false);
+  const [lastMediaScanAt, setLastMediaScanAt] = useState<number | null>(null);
   const [activeSection, setActiveSection] = useState<NavSection>('home');
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('tracks');
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
@@ -192,6 +206,7 @@ export default function App() {
   const mainRef = useRef<HTMLElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const nativePlaybackActiveRef = useRef(false);
+  const notificationPermRequestedRef = useRef(false);
   const trackLoadSeqRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -226,6 +241,7 @@ export default function App() {
         savedPlayer,
         savedEq,
         savedVolume,
+        savedLastScan,
         blobIds,
       ] = await Promise.all([
         getMeta<AudioTrack[]>(IDB_TRACKS),
@@ -239,6 +255,7 @@ export default function App() {
         getMeta<PlayerSettings>(IDB_PLAYER),
         getMeta<EqualizerSettings>(IDB_EQ),
         getMeta<number>(IDB_VOLUME),
+        getMeta<number>(IDB_LAST_SCAN),
         listMediaBlobIds(),
       ]);
 
@@ -257,18 +274,23 @@ export default function App() {
       const titleMode = effectivePlayerSettings.titleDisplayMode;
 
       // Never keep fake demo items; migrate legacy records to separated filename/ID3 schema
-      // and verify every real item has its IndexedDB Blob (preserving playlists/favorites/history)
+      // and verify every real item has either an IndexedDB Blob or a native MediaStore/SAF URI
       const verifiedTracks = (savedTracks ?? [])
         .filter((t) => !t.isSample)
         .map((t) => {
           const { track: migrated } = migrateTrackRecord(t, titleMode);
-          return { ...migrated, missingFile: !blobIds.has(migrated.id) };
+          const hasBlob = blobIds.has(migrated.id);
+          return {
+            ...migrated,
+            blobStored: hasBlob,
+            missingFile: !migrated.nativeUri && !hasBlob,
+          };
         });
 
-      // Backfill missing fingerprints sequentially with main-thread yields so boot stays snappy
+      // Backfill missing fingerprints sequentially only for local-blob tracks (skip metadata-only MediaStore entries)
       const tracksWithFingerprints: AudioTrack[] = [];
       for (const t of verifiedTracks) {
-        if (t.fingerprint || t.missingFile) {
+        if (t.fingerprint || t.missingFile || (t.nativeUri && !t.blobStored)) {
           tracksWithFingerprints.push(t);
           continue;
         }
@@ -291,7 +313,14 @@ export default function App() {
 
       const verifiedVideos = (savedVideos ?? [])
         .filter((v) => !v.isSample)
-        .map((v) => ({ ...v, missingFile: !blobIds.has(v.id) }));
+        .map((v) => {
+          const hasBlob = blobIds.has(v.id);
+          return {
+            ...v,
+            blobStored: hasBlob,
+            missingFile: !v.nativeUri && !hasBlob,
+          };
+        });
 
       const validVideoIds = new Set(verifiedVideos.map((v) => v.id));
       const cleanVideoPlaylists = (savedVideoPlaylists ?? []).map((pl) => ({
@@ -342,6 +371,9 @@ export default function App() {
       if (savedEq) setEqualizer({ ...DEFAULT_EQUALIZER_SETTINGS, ...savedEq });
       if (typeof savedVolume === 'number' && Number.isFinite(savedVolume)) {
         setVolume(Math.max(0, Math.min(1, savedVolume)));
+      }
+      if (typeof savedLastScan === 'number' && Number.isFinite(savedLastScan)) {
+        setLastMediaScanAt(savedLastScan);
       }
 
       setHydrated(true);
@@ -485,28 +517,29 @@ export default function App() {
   isPlayingRef.current = isPlaying;
   const tracksRef = useRef(tracks);
   tracksRef.current = tracks;
+  const videosRef = useRef(videos);
+  videosRef.current = videos;
+  const playerSettingsRef = useRef(playerSettings);
+  playerSettingsRef.current = playerSettings;
   const playSessionRef = useRef<PlaySessionState>(createPlaySession());
 
-  const handleEngineTimeUpdate = useCallback(
-    (t: number) => {
-      timeStore.setTime(t);
-      const cid = currentTrackIdRef.current;
-      if (!cid) return;
-      const track = tracksRef.current.find((item) => item.id === cid);
-      const duration = timeStore.getSnapshot().duration || track?.duration || 0;
+  const recordPlayProgress = useCallback(
+    (trackId: string, t: number, durationOverride: number, playing: boolean) => {
+      const track = tracksRef.current.find((item) => item.id === trackId);
+      const duration = durationOverride || timeStore.getSnapshot().duration || track?.duration || 0;
       const { nextState, shouldIncrement } = advancePlaySession(
         playSessionRef.current,
-        cid,
+        trackId,
         t,
         duration,
-        isPlayingRef.current
+        playing
       );
       playSessionRef.current = nextState;
       if (shouldIncrement) {
         const now = Date.now();
         setTracks((prev) =>
           prev.map((item) =>
-            item.id === cid
+            item.id === trackId
               ? { ...item, playCount: (item.playCount ?? 0) + 1, lastPlayedAt: now }
               : item
           )
@@ -514,6 +547,17 @@ export default function App() {
       }
     },
     [timeStore]
+  );
+
+  const handleEngineTimeUpdate = useCallback(
+    (t: number) => {
+      if (nativePlaybackActiveRef.current) return;
+      timeStore.setTime(t);
+      const cid = currentTrackIdRef.current;
+      if (!cid) return;
+      recordPlayProgress(cid, t, 0, isPlayingRef.current);
+    },
+    [timeStore, recordPlayProgress]
   );
 
   const handleEngineDurationChange = useCallback(
@@ -585,7 +629,7 @@ export default function App() {
       playSessionRef.current = createPlaySession(trackId, 0);
       timeStore.reset(target.duration || 0);
 
-      // Android SAF tracks play through Media3 so playback survives app backgrounding.
+      // Android MediaStore/SAF tracks play through Media3 so playback survives app backgrounding.
       if (isNativeMediaPlaybackAvailable() && target.nativeUri) {
         try {
           const requestedIds = customQueue?.length ? customQueue : queueIds;
@@ -593,28 +637,40 @@ export default function App() {
           const nativeTracks = ids
             .map((id) => tracks.find((item) => item.id === id))
             .filter((item): item is AudioTrack => Boolean(item?.nativeUri));
-          const nativeIndex = nativeTracks.findIndex((item) => item.id === trackId);
-          if (nativeIndex < 0) throw new Error('Selected track is not available to Android media playback.');
+          const windowed = buildWindowedNativeQueue(nativeTracks, trackId);
+          if (windowed.startIndex < 0 || windowed.items.length === 0) {
+            throw new Error('Selected track is not available to Android media playback.');
+          }
 
+          // Stop Web Audio completely so Web Audio and Media3 never play simultaneously.
+          unload();
           if (objectUrlRef.current) {
             URL.revokeObjectURL(objectUrlRef.current);
             objectUrlRef.current = null;
           }
-          pause();
+          clearMediaSession();
+
+          if (autoplay && !notificationPermRequestedRef.current) {
+            notificationPermRequestedRef.current = true;
+            void nativeMediaPlayback.requestNotificationPermission().catch(() => {});
+          }
+
           nativePlaybackActiveRef.current = true;
           await nativeMediaPlayback.setQueue(
-            nativeTracks.map((item) => ({
-              id: item.id,
-              uri: item.nativeUri!,
-              title: item.title,
-              artist: item.artist || 'Unknown artist',
-              album: item.album || 'Unknown album',
-              artworkUri: item.artworkUrl?.startsWith('content://') || item.artworkUrl?.startsWith('file://')
-                ? item.artworkUrl
-                : undefined,
-            })),
-            nativeIndex,
-            autoplay
+            windowed.items.map((item) => {
+              const artwork = resolveNativeArtworkPayload(item, item.id === trackId);
+              return {
+                id: item.id,
+                uri: item.nativeUri!,
+                title: item.title,
+                artist: item.artist || 'Unknown artist',
+                album: item.album || 'Unknown album',
+                ...artwork,
+              };
+            }),
+            windowed.startIndex,
+            autoplay,
+            { repeatMode: repeat, shuffle }
           );
           if (seq !== trackLoadSeqRef.current) return;
           setIsPlaying(autoplay);
@@ -628,12 +684,24 @@ export default function App() {
           return;
         } catch (error) {
           nativePlaybackActiveRef.current = false;
+          // Do not mark MediaStore-only tracks as missing on a transient native playback error.
+          if (!target.blobStored) {
+            setIsPlaying(false);
+            showToast(
+              error instanceof Error
+                ? error.message
+                : 'Native playback could not start for this device track.'
+            );
+            return;
+          }
           showToast(error instanceof Error ? error.message : 'Native playback failed. Trying regular playback.');
         }
       }
 
-      if (nativePlaybackActiveRef.current) void nativeMediaPlayback.pause().catch(() => {});
-      nativePlaybackActiveRef.current = false;
+      if (nativePlaybackActiveRef.current) {
+        void nativeMediaPlayback.pause().catch(() => {});
+        nativePlaybackActiveRef.current = false;
+      }
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
         objectUrlRef.current = null;
@@ -679,7 +747,7 @@ export default function App() {
         setHistory((prev) => [{ trackId, playedAt: now }, ...prev.slice(0, 79)]);
       }
     },
-    [tracks, queueIds, loadAndPlay, showToast, timeStore]
+    [tracks, queueIds, loadAndPlay, unload, repeat, shuffle, showToast, timeStore]
   );
 
   const handleTogglePlay = useCallback(async () => {
@@ -750,36 +818,79 @@ export default function App() {
     };
   }, [repeat, currentTrackId, handleSeek, play, handleNext]);
 
-  // Mirror Media3 position and remote lock-screen track changes into React UI.
+  // Sync repeat and shuffle preferences to native Media3 while native playback is active.
+  useEffect(() => {
+    if (!isNativeMediaPlaybackAvailable() || !nativePlaybackActiveRef.current) return;
+    void nativeMediaPlayback.setRepeatMode(repeat).catch(() => {});
+  }, [repeat]);
+
+  useEffect(() => {
+    if (!isNativeMediaPlaybackAvailable() || !nativePlaybackActiveRef.current) return;
+    void nativeMediaPlayback.setShuffleMode(shuffle).catch(() => {});
+  }, [shuffle]);
+
+  // Mirror Media3 position, play-count qualification, and remote lock-screen/AirPods track changes.
   useEffect(() => {
     if (!isNativeMediaPlaybackAvailable()) return;
     const timer = window.setInterval(() => {
       if (!nativePlaybackActiveRef.current) return;
       void nativeMediaPlayback.getState().then((state) => {
         if (!state.available) return;
+        const posSec = state.positionMs / 1000;
+        const durSec = state.durationMs > 0 ? state.durationMs / 1000 : 0;
+
+        let activeTrackId = currentTrackIdRef.current;
         const nativeTrack = tracksRef.current.find((item) => item.id === state.mediaId);
         if (nativeTrack && nativeTrack.id !== currentTrackIdRef.current) {
+          activeTrackId = nativeTrack.id;
+          currentTrackIdRef.current = nativeTrack.id;
           setCurrentTrackId(nativeTrack.id);
-          playSessionRef.current = createPlaySession(nativeTrack.id, state.positionMs / 1000);
+          playSessionRef.current = createPlaySession(nativeTrack.id, posSec);
+          if (state.isPlaying) {
+            const now = Date.now();
+            setTracks((prev) =>
+              prev.map((item) =>
+                item.id === nativeTrack.id ? { ...item, lastPlayedAt: now, missingFile: false } : item
+              )
+            );
+            setHistory((prev) => [{ trackId: nativeTrack.id, playedAt: now }, ...prev.slice(0, 79)]);
+          }
         }
-        if (state.durationMs > 0) timeStore.setDuration(state.durationMs / 1000);
-        timeStore.setTime(state.positionMs / 1000);
+
+        if (durSec > 0) timeStore.setDuration(durSec);
+        timeStore.setTime(posSec);
         setIsPlaying(state.isPlaying);
+
+        if (activeTrackId) {
+          recordPlayProgress(activeTrackId, posSec, durSec, state.isPlaying);
+        }
       }).catch(() => {});
     }, 500);
     return () => window.clearInterval(timer);
-  }, [timeStore]);
+  }, [timeStore, recordPlayProgress]);
 
-  // Media Session API sync for lock-screen & hardware keys
+  // Web Media Session API sync — suppressed while native Android Media3 MediaSessionService is active
+  // to prevent conflicting Bluetooth/AirPods and lock-screen event handling.
   useEffect(() => {
+    if (!shouldUseWebMediaSession(isNativeMediaPlaybackAvailable(), nativePlaybackActiveRef.current)) {
+      clearMediaSession();
+      return;
+    }
     updateMediaSessionMetadata(currentTrack);
-  }, [currentTrack]);
+  }, [currentTrack, isPlaying]);
 
   useEffect(() => {
+    if (!shouldUseWebMediaSession(isNativeMediaPlaybackAvailable(), nativePlaybackActiveRef.current)) {
+      return;
+    }
     updateMediaSessionPlaybackState(isPlaying);
   }, [isPlaying]);
 
   useEffect(() => {
+    if (!shouldUseWebMediaSession(isNativeMediaPlaybackAvailable(), nativePlaybackActiveRef.current)) {
+      clearMediaSession();
+      return;
+    }
     bindMediaSessionHandlers({
       onPlay: () => {
         void handleTogglePlay();
@@ -793,7 +904,7 @@ export default function App() {
       onPrevious: handlePrevious,
       onSeekTo: handleSeek,
     });
-  }, [handleTogglePlay, pause, handleNext, handlePrevious, handleSeek]);
+  }, [handleTogglePlay, pause, handleNext, handlePrevious, handleSeek, currentTrackId]);
 
   // Sleep timer countdown
   useEffect(() => {
@@ -877,6 +988,7 @@ export default function App() {
               blobStored: true,
               missingFile: false,
               nativeUri: nativeUri ?? existing.nativeUri,
+              source: nativeUri ? 'saf' : (existing.source ?? 'blob'),
             };
             const mergedTrack: AudioTrack = {
               ...nextTrackBase,
@@ -913,6 +1025,7 @@ export default function App() {
               blobStored: true,
               missingFile: false,
               nativeUri,
+              source: nativeUri ? 'saf' : 'blob',
             };
             const created: AudioTrack = {
               ...createdBase,
@@ -953,6 +1066,8 @@ export default function App() {
               fingerprint,
               blobStored: true,
               missingFile: false,
+              nativeUri: nativeUri ?? existingVideo.nativeUri,
+              source: nativeUri ? 'saf' : (existingVideo.source ?? 'blob'),
             };
             updatedVideosMap.set(existingVideo.id, mergedVideo);
             const vIdx = workingVideos.findIndex((v) => v.id === existingVideo.id);
@@ -981,6 +1096,8 @@ export default function App() {
               subtitleOffset: 0,
               blobStored: true,
               missingFile: false,
+              nativeUri,
+              source: nativeUri ? 'saf' : 'blob',
             };
             newVideos.push(createdVideo);
             workingVideos.unshift(createdVideo);
@@ -1050,24 +1167,120 @@ export default function App() {
     folderInputRef.current?.click();
   }, [ingestFiles]);
 
-  // Automatically index accessible shared Internal Storage media on Android startup.
+  const runMediaStoreScan = useCallback(
+    async ({ manual = false }: { manual?: boolean } = {}) => {
+      if (mediaScanInFlightRef.current) return;
+      mediaScanInFlightRef.current = true;
+      setIsScanningMedia(true);
+
+      try {
+        const { scanMediaStoreIndex } = await import('./platform/nativeFolderScanner');
+        const scanResult = await scanMediaStoreIndex();
+        if (scanResult === null) {
+          if (manual) {
+            showToast('Device MediaStore scan runs on Android. Use Import Folder or Files on web.');
+          }
+          return;
+        }
+        if (scanResult.cancelled) return;
+        if (scanResult.permissionDenied) {
+          showToast('Media permission denied. Existing library items were preserved.');
+          return;
+        }
+
+        const audioDiff = diffMediaStoreAudio(
+          tracksRef.current,
+          scanResult.files,
+          playerSettingsRef.current.titleDisplayMode,
+          { allowRemovals: scanResult.audioGranted }
+        );
+        const videoDiff = diffMediaStoreVideos(
+          videosRef.current,
+          scanResult.files,
+          { allowRemovals: scanResult.videoGranted }
+        );
+
+        if (audioDiff.changed) {
+          const prevIds = new Set(tracksRef.current.map((t) => t.id));
+          const addedAudioIds = audioDiff.nextItems
+            .filter((t) => !prevIds.has(t.id))
+            .map((t) => t.id);
+
+          setTracks(audioDiff.nextItems);
+          if (addedAudioIds.length > 0) {
+            setQueueIds((prev) => [...addedAudioIds, ...prev.filter((id) => !addedAudioIds.includes(id))]);
+            if (!currentTrackIdRef.current) {
+              const firstAdded = audioDiff.nextItems.find((t) => t.id === addedAudioIds[0]);
+              if (firstAdded) {
+                setCurrentTrackId(firstAdded.id);
+                timeStore.reset(firstAdded.duration || 0);
+              }
+            }
+          }
+        }
+
+        if (videoDiff.changed) {
+          const prevIds = new Set(videosRef.current.map((v) => v.id));
+          const addedVideoIds = videoDiff.nextItems
+            .filter((v) => !prevIds.has(v.id))
+            .map((v) => v.id);
+
+          setVideos(videoDiff.nextItems);
+          if (addedVideoIds.length > 0) {
+            setVideoQueueIds((prev) => [...addedVideoIds, ...prev.filter((id) => !addedVideoIds.includes(id))]);
+          }
+        }
+
+        const scanAt = Date.now();
+        setLastMediaScanAt(scanAt);
+        scheduleMetaSave(IDB_LAST_SCAN, scanAt, 100);
+
+        const totalAdded = audioDiff.added + videoDiff.added;
+        const totalUpdated = audioDiff.updated + videoDiff.updated;
+        const totalRemoved = audioDiff.removed + videoDiff.removed;
+
+        if (totalAdded > 0 || totalUpdated > 0 || totalRemoved > 0) {
+          const parts: string[] = [];
+          if (totalAdded > 0) parts.push(`${totalAdded} new`);
+          if (totalUpdated > 0) parts.push(`${totalUpdated} updated`);
+          if (totalRemoved > 0) parts.push(`${totalRemoved} missing`);
+          showToast(`Media scan complete: ${parts.join(', ')}.`);
+        } else if (manual) {
+          showToast('Library is up to date.');
+        }
+      } catch (error) {
+        console.warn('[VYBE] MediaStore scan was not completed:', error);
+        if (manual) {
+          showToast('Could not scan device media. Please check storage permissions.');
+        }
+      } finally {
+        mediaScanInFlightRef.current = false;
+        setIsScanningMedia(false);
+      }
+    },
+    [showToast, timeStore]
+  );
+
+  const handleRescanMediaStore = useCallback(() => {
+    void runMediaStoreScan({ manual: true });
+  }, [runMediaStoreScan]);
+
+  // First Android launch scans automatically if library is empty and never scanned before.
+  // Subsequent launches only scan when the user enables autoScanOnStart.
   useEffect(() => {
     if (!hydrated || autoMediaScanStartedRef.current) return;
     autoMediaScanStartedRef.current = true;
-    let active = true;
-    void (async () => {
-      try {
-        const { scanNativeFolder } = await import('./platform/nativeFolderScanner');
-        const nativeFiles = await scanNativeFolder();
-        if (active && nativeFiles && nativeFiles.length > 0) {
-          await ingestFiles(nativeFiles);
-        }
-      } catch (error) {
-        console.warn('[VYBE] Automatic media scan was not completed:', error);
-      }
-    })();
-    return () => { active = false; };
-  }, [hydrated, ingestFiles]);
+
+    const isEmptyLibrary = tracksRef.current.length === 0 && videosRef.current.length === 0;
+    const isFirstLaunch = lastMediaScanAt === null && isEmptyLibrary;
+    const autoScanAllowed =
+      playerSettingsRef.current.autoScanOnStart &&
+      (lastMediaScanAt === null || Date.now() - lastMediaScanAt > 60_000);
+
+    if (isFirstLaunch || autoScanAllowed) {
+      void runMediaStoreScan({ manual: false });
+    }
+  }, [hydrated, lastMediaScanAt, runMediaStoreScan]);
 
   // Memoized actions so React.memo views avoid unnecessary re-renders
   const handleToggleFavorite = useCallback((trackId: string) => {
@@ -1182,6 +1395,10 @@ export default function App() {
       setHistory((prev) => prev.filter((h) => h.trackId !== trackId));
       if (currentTrackId === trackId) {
         trackLoadSeqRef.current += 1;
+        if (nativePlaybackActiveRef.current) {
+          void nativeMediaPlayback.stop().catch(() => {});
+          nativePlaybackActiveRef.current = false;
+        }
         unload();
         setIsPlaying(false);
         if (objectUrlRef.current) {
@@ -1199,6 +1416,9 @@ export default function App() {
 
   const openVideo = useCallback(
     (videoId: string, customQueue?: string[]) => {
+      if (nativePlaybackActiveRef.current) {
+        void nativeMediaPlayback.pause().catch(() => {});
+      }
       pause();
       setIsPlaying(false);
       if (customQueue && customQueue.length > 0) {
@@ -1359,6 +1579,10 @@ export default function App() {
 
   const handleResetLibrary = useCallback(async () => {
     trackLoadSeqRef.current += 1;
+    if (isNativeMediaPlaybackAvailable()) {
+      void nativeMediaPlayback.stop().catch(() => {});
+    }
+    nativePlaybackActiveRef.current = false;
     await clearAllStorage();
     unload();
     setIsPlaying(false);
@@ -1381,6 +1605,8 @@ export default function App() {
     setPlayerSettings(DEFAULT_PLAYER_SETTINGS);
     setEqualizer(DEFAULT_EQUALIZER_SETTINGS);
     setVolume(0.82);
+    setLastMediaScanAt(null);
+    autoMediaScanStartedRef.current = true;
     try {
       localStorage.removeItem(LS_THEME);
       localStorage.removeItem(LS_PERF);
@@ -1695,6 +1921,9 @@ export default function App() {
                 onExportBackup={handleExportBackup}
                 onImportBackupText={handleImportBackupText}
                 onResetLibrary={handleResetLibraryCb}
+                onRescanMediaStore={handleRescanMediaStore}
+                isScanningMedia={isScanningMedia}
+                lastMediaScanAt={lastMediaScanAt}
               />
             )}
           </div>

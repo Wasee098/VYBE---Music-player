@@ -58,6 +58,8 @@ export interface EqualizerSettings {
   bands: EqualizerBand[];
 }
 
+export type MediaSourceType = 'blob' | 'mediastore' | 'saf';
+
 export interface AudioTrack {
   id: string;
   title: string;
@@ -84,8 +86,16 @@ export interface AudioTrack {
   isSample?: boolean;
   blobStored?: boolean;
   missingFile?: boolean;
-  /** Persisted Android SAF content URI for native background playback. */
+  /** Persisted Android SAF or MediaStore content URI for lightweight native playback. */
   nativeUri?: string;
+  /** Native-accessible artwork URI (e.g. MediaStore albumart content:// URI) for Media3 lock-screen & notifications. */
+  nativeArtworkUri?: string;
+  /** Origin of the media entry so incremental MediaStore scans never affect blob/SAF imports. */
+  source?: MediaSourceType;
+  /** Last modified timestamp in epoch milliseconds reported by MediaStore. */
+  dateModified?: number;
+  /** Android MediaStore row _ID string when indexed natively. */
+  mediaStoreId?: string;
 }
 
 export type VideoSortOption = 'recent' | 'title' | 'duration' | 'size' | 'lastPlayed';
@@ -147,6 +157,14 @@ export interface VideoItem {
   isSample?: boolean;
   blobStored?: boolean;
   missingFile?: boolean;
+  /** Persisted Android SAF or MediaStore content URI for lightweight playback. */
+  nativeUri?: string;
+  /** Origin of the media entry so incremental MediaStore scans never affect blob/SAF imports. */
+  source?: MediaSourceType;
+  /** Last modified timestamp in epoch milliseconds reported by MediaStore. */
+  dateModified?: number;
+  /** Android MediaStore row _ID string when indexed natively. */
+  mediaStoreId?: string;
 }
 
 export interface Playlist {

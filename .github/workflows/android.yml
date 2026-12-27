@@ -89,6 +89,7 @@ jobs:
           permissions = {
               'android.permission.FOREGROUND_SERVICE',
               'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+              'android.permission.POST_NOTIFICATIONS',
               'android.permission.WAKE_LOCK',
               'android.permission.READ_MEDIA_AUDIO',
               'android.permission.READ_MEDIA_VIDEO',
@@ -109,6 +110,15 @@ jobs:
           service.set(android + 'name', service_name)
           service.set(android + 'exported', 'true')
           service.set(android + 'foregroundServiceType', 'mediaPlayback')
+          session_action = 'androidx.media3.session.MediaSessionService'
+          has_session_filter = any(
+              action.get(android + 'name') == session_action
+              for filt in service.findall('intent-filter')
+              for action in filt.findall('action')
+          )
+          if not has_session_filter:
+              filt = ET.SubElement(service, 'intent-filter')
+              ET.SubElement(filt, 'action', {android + 'name': session_action})
           ET.indent(tree, space='    ')
           tree.write(path, encoding='utf-8', xml_declaration=True)
           PY
