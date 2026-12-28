@@ -1,0 +1,49 @@
+appId: com.wasee.vybe
+productName: VYBE
+copyright: Copyright © 2026 VYBE
+asar: true
+
+extraMetadata:
+  name: vybe
+  version: 1.0.0
+  main: electron/main.cjs
+
+directories:
+  output: release
+  buildResources: electron
+
+files:
+  - dist/**/*
+  - electron/main.cjs
+  - electron/preload.cjs
+  - electron/icon.ico
+  - electron/icon.png
+  - package.json
+  - "!src/**/*"
+  - "!native/**/*"
+  - "!android/**/*"
+  - "!.github/**/*"
+  - "!.aistudio/**/*"
+  - "!.playwright-cli/**/*"
+  - "!**/*.test.ts"
+  - "!**/node_modules/**"
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: electron/icon.ico
+  artifactName: VYBE-Setup-${version}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: VYBE
+  deleteAppDataOnUninstall: false
+  installerIcon: electron/icon.ico
+  uninstallerIcon: electron/icon.ico
+  installerHeaderIcon: electron/icon.ico
